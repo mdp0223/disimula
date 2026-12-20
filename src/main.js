@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import './style.css';
 import { createToonGradientMap } from './textures.js';
 import { buildGalleryScene } from './gallery.js';
 import { createNpcRenderer } from './npcs.js';
