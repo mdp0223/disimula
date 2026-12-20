@@ -25,14 +25,12 @@ export function createFlatControls({
   let lookPointerId = null;
   let lookLastX = 0;
   let lookLastY = 0;
-  let lookStartX = 0;
-  let lookStartY = 0;
   let lookMovedDist = 0;
+  let lockRequestedThisClick = false;
 
   let actHold = false;
   let blendHold = false;
   let blendToggle = false;
-  let primaryTapQueued = false;
 
   function detectTouch() {
     isTouchMode = true;
@@ -50,12 +48,14 @@ export function createFlatControls({
     const code = e.code;
     keys.add(code);
     if (code === 'KeyE') {
-      if (!actHold) primaryTapQueued = true;
+      if (!actHold) {
+        onPrimaryTap?.(null, null, false);
+      }
       actHold = true;
     } else if (code === 'Space' || code === 'KeyF') {
       blendHold = true;
       if (code === 'Space') e.preventDefault();
-    } else if (code === 'KeyM' || code === 'Escape') {
+    } else if (code === 'KeyM' || code === 'KeyP') {
       onMenuKey?.();
     }
   }
@@ -86,8 +86,6 @@ export function createFlatControls({
         lookPointerId = e.pointerId;
         lookLastX = e.clientX;
         lookLastY = e.clientY;
-        lookStartX = e.clientX;
-        lookStartY = e.clientY;
         lookMovedDist = 0;
         try { canvas.setPointerCapture(e.pointerId); } catch {}
       }
@@ -95,22 +93,31 @@ export function createFlatControls({
     }
 
     // Desktop mouse
-    if (document.pointerLockElement !== canvas) {
-      // Allow drag-look + request pointer lock
+    const alreadyLocked = document.pointerLockElement === canvas;
+    lockRequestedThisClick = false;
+
+    if (!alreadyLocked) {
       lookPointerId = e.pointerId;
       lookLastX = e.clientX;
       lookLastY = e.clientY;
-      lookStartX = e.clientX;
-      lookStartY = e.clientY;
       lookMovedDist = 0;
       if (e.button === 0 && !isTouchMode) {
-        try { canvas.requestPointerLock?.(); } catch {}
+        lockRequestedThisClick = true;
+        try {
+          const p = canvas.requestPointerLock?.();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {}
       }
+      // Allow holding left button for infiltrator tasks, but do NOT trigger instant Inspector accusation on the lock-in click!
+      if (e.button === 0) {
+        actHold = true;
+      }
+      return;
     }
+
     if (e.button === 0) {
       actHold = true;
-      primaryTapQueued = true;
-      onPrimaryTap?.(e.clientX, e.clientY, false);
+      onPrimaryTap?.(null, null, false);
     }
   }
 
@@ -132,8 +139,16 @@ export function createFlatControls({
     if (e.pointerId === lookPointerId) {
       if (e.pointerType === 'touch' && lookMovedDist < 12) {
         onPrimaryTap?.(e.clientX, e.clientY, true);
+      } else if (
+        e.pointerType !== 'touch' &&
+        !lockRequestedThisClick &&
+        lookMovedDist < 6 &&
+        e.button === 0
+      ) {
+        onPrimaryTap?.(e.clientX, e.clientY, true);
       }
       lookPointerId = null;
+      lockRequestedThisClick = false;
     }
     if (e.pointerType !== 'touch' && e.button === 0) {
       actHold = false;
@@ -184,7 +199,6 @@ export function createFlatControls({
     e.preventDefault();
     e.stopPropagation();
     actHold = true;
-    primaryTapQueued = true;
     onPrimaryTap?.(null, null, false);
   }
 
@@ -229,11 +243,18 @@ export function createFlatControls({
         btnBlend?.classList.remove('active');
         joyPointerId = null;
         lookPointerId = null;
+        lockRequestedThisClick = false;
         updateJoyKnob(0, 0);
         if (document.pointerLockElement === canvas) {
           try { document.exitPointerLock?.(); } catch {}
         }
       }
+    },
+    isPointerLocked() {
+      return document.pointerLockElement === canvas;
+    },
+    isTouch() {
+      return isTouchMode;
     },
     setYawPitch(nextYaw, nextPitch = -0.05) {
       yaw = nextYaw;
@@ -245,11 +266,6 @@ export function createFlatControls({
     resetBlendToggle() {
       blendToggle = false;
       btnBlend?.classList.remove('active');
-    },
-    consumePrimaryTap() {
-      const q = primaryTapQueued;
-      primaryTapQueued = false;
-      return q;
     },
     sampleMove() {
       let mx = joyX;
@@ -268,8 +284,6 @@ export function createFlatControls({
         const clamped = Math.min(1, len);
         moveX = mx / len;
         moveZ = mz / len;
-        // On touch joystick: gentle push (<0.72) walks at NPC pace (1.3 m/s), full push sprints (2.85 m/s)
-        // On keyboard: normal is NPC pace (1.35 m/s), Shift sprints (2.85 m/s)
         const keySprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
         if (joyPointerId !== null) {
           speedScale = clamped > 0.78 ? 2.85 : 1.32 * (clamped / 0.78);

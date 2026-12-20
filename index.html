@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#14111f">
-  <title>Disimulá — Sigilo Social VR &amp; Móvil</title>
+  <title>Disimulá — Sigilo Social en VR, Celular y PC</title>
   <script>
     if (/[?&](emulate|iwer)=1\b/i.test(location.search) && !window.__vrHubIwerInitialized && !window.xrdevice) {
       (function () {
@@ -54,32 +54,36 @@
 <body>
   <canvas id="app-canvas"></canvas>
 
-  <!-- Start Menu Overlay -->
+  <!-- Start / Pause Menu Overlay -->
   <div id="menu-overlay" class="overlay">
     <div class="panel">
       <div class="header">
         <div class="top-bar-row">
-          <span class="tag">WebXR · Meta Quest 3 · Celular · PC</span>
+          <span class="tag">Quest 3 · Celular · PC</span>
           <a class="back-hub" href="/">← Volver al Hub</a>
         </div>
         <h1>🎭 Disimulá</h1>
-        <p class="lead">Vernissage nocturna en la galería de arte. Caminá al ritmo de los invitados, sostené tu copa y evitá que te descubran.</p>
+        <p class="lead">Gala nocturna en la galería de arte. Caminá al ritmo de los invitados, levantá la copa y que nadie sospeche de vos.</p>
+      </div>
+
+      <div id="resume-bar" class="resume-bar hidden">
+        <button id="btn-resume" class="btn-primary resume" type="button">▶ Continuar partida</button>
       </div>
 
       <div class="modes-grid" role="radiogroup" aria-label="Elegí el modo de juego">
         <button class="mode-card active" data-mode="infiltrator" type="button" aria-pressed="true">
           <span class="m-ico">🥂</span>
           <span class="m-txt">
-            <strong>Infiltrado (Actuá Normal)</strong>
-            <small>Completá 4 sabotajes y escapá por la salida sur. Disimulá en los aros dorados cuando pase un guardia.</small>
+            <strong>Infiltrado · Actuá Normal</strong>
+            <small>Hacé los 4 sabotajes marcados y escapá por la puerta sur. Parate en un aro dorado y disimulá cuando pase un guardia.</small>
           </span>
         </button>
 
         <button class="mode-card" data-mode="inspector" type="button" aria-pressed="false">
           <span class="m-ico">🔍</span>
           <span class="m-txt">
-            <strong>Inspector (Cazá Impostores)</strong>
-            <small>Hay 2 impostores entre 20 invitados. Detectá quién camina nervioso y acusalo antes de que saboteen la gala.</small>
+            <strong>Inspector · Cazá Impostores</strong>
+            <small>Hay 2 impostores entre 20 invitados. Detectá quién camina apurado o mira nervioso y acusalo antes de que saboteen todo.</small>
           </span>
         </button>
       </div>
@@ -89,14 +93,14 @@
           🥽 Verificando Quest 3…
         </button>
         <button id="btn-play-flat" class="btn-primary flat" type="button">
-          📱 / 💻 Jugar en Pantalla
+          📱 / 💻 Jugar solo en pantalla
         </button>
       </div>
       <p id="vr-support-note" class="support-note">Comprobando soporte WebXR…</p>
 
       <section class="mp-section" aria-label="Multijugador en red local o online">
         <div class="mp-head">
-          <strong>👥 Multijugador (2–8 · Quest 3 + Celular + PC)</strong>
+          <strong>👥 Multijugador (2 a 8 jugadores · Quest 3 + Celular + PC)</strong>
           <span id="mp-channel-badge" class="mp-badge hidden">📡 Local</span>
         </div>
 
@@ -106,22 +110,22 @@
             <button id="btn-mp-create" class="btn-mp primary" type="button">🏠 Crear sala</button>
           </div>
           <div class="mp-row">
-            <input id="mp-code" class="mp-input code" type="text" maxlength="4" placeholder="CÓDIGO" aria-label="Código de sala (4 letras)">
+            <input id="mp-code" class="mp-input code" type="text" maxlength="4" placeholder="ABCD" aria-label="Código de sala de 4 letras">
             <button id="btn-mp-join" class="btn-mp secondary" type="button">🔗 Unirse</button>
           </div>
         </div>
 
         <div id="mp-room-panel" class="mp-room-panel hidden">
           <div class="mp-room-bar">
-            <span>Sala: <strong id="mp-room-code" class="mp-code-big">----</strong></span>
-            <button id="btn-mp-copy" class="btn-mp small" type="button">📋 Copiar link</button>
+            <span>Código: <strong id="mp-room-code" class="mp-code-big">----</strong></span>
+            <button id="btn-mp-copy" class="btn-mp small" type="button">📋 Copiar invitación</button>
             <button id="btn-mp-leave" class="btn-mp small danger" type="button">🚪 Salir</button>
           </div>
           <ul id="mp-player-list" class="mp-player-list"></ul>
-          <p id="mp-role-tip" class="mp-tip">Tocá el rol de un jugador para alternar entre Infiltrado e Inspector.</p>
+          <p id="mp-role-tip" class="mp-tip">Como anfitrión, tocá el botón de rol de cada jugador para alternar entre Infiltrado e Inspector.</p>
           <div id="mp-host-actions" class="launch-row">
             <button id="btn-mp-start-vr" class="btn-primary vr" type="button" disabled>🥽 Iniciar en VR</button>
-            <button id="btn-mp-start-flat" class="btn-primary flat" type="button">📱 / 💻 Iniciar en Pantalla</button>
+            <button id="btn-mp-start-flat" class="btn-primary flat" type="button">📱 / 💻 Iniciar partida</button>
           </div>
           <div id="mp-client-actions" class="mp-client-actions hidden">
             <button id="btn-mp-ready-vr" class="btn-primary vr hidden" type="button">🥽 Esperar en VR (Quest 3)</button>
@@ -132,43 +136,54 @@
         <p id="mp-status" class="mp-status"></p>
       </section>
 
-      <div class="controls-legend">
-        <div class="legend-item">
-          <strong>🥽 Quest 3 (Mandos / Manos)</strong>
-          <span>Stick izq. o pellizco medio = caminar · Grip / Puño = 🥂 Disimular · Gatillo / Pellizco = ✋ Tarea / 🔍 Acusar · Y / Palma izq. = Menú</span>
+      <details class="controls-details">
+        <summary>🎮 Controles y reglas rápidas</summary>
+        <div class="controls-legend">
+          <div class="legend-item">
+            <strong>🥽 Quest 3 (Mandos o Manos)</strong>
+            <span>Stick izq. o pellizco medio = caminar · Grip / Puño = 🥂 Disimular · Gatillo / Pellizco = ✋ Tarea o 🔍 Acusar · Y / Palma izq. = Menú</span>
+          </div>
+          <div class="legend-item">
+            <strong>📱 Celular</strong>
+            <span>Joystick suave = caminar normal (al borde = correr) · Arrastrar der. = mirar · Tocar un invitado o usar botones abajo a la derecha</span>
+          </div>
+          <div class="legend-item">
+            <strong>💻 PC</strong>
+            <span>WASD = caminar · Shift = correr · Clic en pantalla = mirar · E o Clic = Tarea / Acusar · Espacio / F = Disimular · M = Pausa</span>
+          </div>
         </div>
-        <div class="legend-item">
-          <strong>📱 Celular</strong>
-          <span>Joystick izq. suave = caminar normal (al borde = correr) · Arrastrar der. = mirar · Botones grandes abajo a la derecha</span>
-        </div>
-        <div class="legend-item">
-          <strong>💻 PC</strong>
-          <span>WASD = caminar · Shift = correr · E / Clic = Tarea o Acusar · Espacio / F = Disimular · M = Pausa</span>
-        </div>
-      </div>
+      </details>
     </div>
   </div>
 
   <!-- Flat Screen HUD -->
   <div id="flat-hud" class="flat-hud hidden">
-    <div class="hud-top">
-      <div class="hud-pill mode-pill" id="hud-mode-label">🎭 Infiltrado</div>
-      <div class="hud-center">
-        <div class="hud-stat" id="hud-objective">Tareas: <strong>0/4</strong></div>
-        <div class="hud-suspicion-wrap" id="hud-suspicion-wrap">
-          <span class="hud-sub">Sospecha</span>
-          <div class="suspicion-track"><div id="hud-suspicion-fill" class="suspicion-fill"></div></div>
-          <span id="hud-suspicion-pct" class="hud-pct">0%</span>
+    <div class="hud-stack-top">
+      <div class="hud-top">
+        <div class="hud-pill mode-pill" id="hud-mode-label">🎭 Infiltrado</div>
+        <div class="hud-center">
+          <div class="hud-stat" id="hud-objective">Tareas: <strong>0/4</strong></div>
+          <div class="hud-suspicion-wrap" id="hud-suspicion-wrap">
+            <span class="hud-sub">Sospecha</span>
+            <div class="suspicion-track"><div id="hud-suspicion-fill" class="suspicion-fill"></div></div>
+            <span id="hud-suspicion-pct" class="hud-pct">0%</span>
+          </div>
+          <div class="hud-badges hidden" id="hud-badges-wrap">
+            Placas: <strong id="hud-badges-val">3</strong> 🛡️
+          </div>
+          <div class="hud-timer" id="hud-timer">02:30</div>
         </div>
-        <div class="hud-badges hidden" id="hud-badges-wrap">
-          Placas: <strong id="hud-badges-val">3</strong> 🛡️
-        </div>
-        <div class="hud-timer" id="hud-timer">02:30</div>
+        <button id="btn-flat-menu" class="hud-menu-btn" type="button">☰ Pausa</button>
       </div>
-      <button id="btn-flat-menu" class="hud-menu-btn" type="button">☰ Menú</button>
+
+      <div id="hud-task-pills" class="hud-task-pills"></div>
+
+      <div class="hud-alerts-row">
+        <div id="hud-status-badge" class="status-badge hidden">🟢 Disimulado</div>
+        <div id="flat-toast" class="flat-toast hidden"></div>
+      </div>
     </div>
 
-    <div id="hud-status-badge" class="status-badge hidden">🟢 Disimulado</div>
     <div id="crosshair" class="crosshair"></div>
     <div id="context-hint" class="context-hint hidden"></div>
 

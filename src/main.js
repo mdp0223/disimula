@@ -14,6 +14,8 @@ const flatHud = document.getElementById('flat-hud');
 
 const btnEnterVr = document.getElementById('btn-enter-vr');
 const btnPlayFlat = document.getElementById('btn-play-flat');
+const resumeBar = document.getElementById('resume-bar');
+const btnResume = document.getElementById('btn-resume');
 const vrSupportNote = document.getElementById('vr-support-note');
 const modeCards = Array.from(document.querySelectorAll('.mode-card'));
 
@@ -46,7 +48,10 @@ const hudSuspicionPct = document.getElementById('hud-suspicion-pct');
 const hudBadgesWrap = document.getElementById('hud-badges-wrap');
 const hudBadgesVal = document.getElementById('hud-badges-val');
 const hudTimer = document.getElementById('hud-timer');
+const hudTaskPills = document.getElementById('hud-task-pills');
 const hudStatusBadge = document.getElementById('hud-status-badge');
+const flatToastEl = document.getElementById('flat-toast');
+const crosshairEl = document.getElementById('crosshair');
 const contextHint = document.getElementById('context-hint');
 const btnFlatMenu = document.getElementById('btn-flat-menu');
 
@@ -78,7 +83,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x131122);
 
-const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.05, 160);
+const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.12, 95);
 camera.position.set(0, 1.62, 0);
 
 const playerRig = new THREE.Group();
@@ -86,8 +91,8 @@ playerRig.position.set(PLAYER_SPAWN.x, 0, PLAYER_SPAWN.z);
 scene.add(playerRig);
 playerRig.add(camera);
 
-// Lighting (1 HemisphereLight + 1 DirectionalLight with 1024x1024 shadow map)
-const hemiLight = new THREE.HemisphereLight(0xfde68a, 0x2e2545, 1.15);
+// Lighting (1 HemisphereLight + 1 DirectionalLight with 1024x1024 shadow map & anti-acne normalBias)
+const hemiLight = new THREE.HemisphereLight(0xfde68a, 0x342a4f, 1.25);
 scene.add(hemiLight);
 
 const dirLight = new THREE.DirectionalLight(0xfff1d6, 1.45);
@@ -100,7 +105,8 @@ dirLight.shadow.camera.top = 14;
 dirLight.shadow.camera.bottom = -14;
 dirLight.shadow.camera.near = 1;
 dirLight.shadow.camera.far = 36;
-dirLight.shadow.bias = -0.0008;
+dirLight.shadow.bias = -0.0003;
+dirLight.shadow.normalBias = 0.04;
 scene.add(dirLight);
 
 const gradientMap = createToonGradientMap(THREE);
@@ -160,8 +166,12 @@ let inMultiplayer = false;
 let selectedMode = 'infiltrator';
 let vrSupported = false;
 let isPlaying = false;
+let isPaused = false;
 let isFlatMode = false;
 let gameAudio = createGameAudio();
+let flatToastTimer = 0;
+let lastTaskPillsSig = '';
+let inspectorHoverHit = null;
 
 let vrPrevTrigger = false;
 let vrPrevPinch = false;
@@ -256,10 +266,18 @@ const flatControls = createFlatControls({
   },
   onMenuKey: () => {
     if (isPlaying && isFlatMode) {
-      stopRoundToMenu();
+      pauseToMenu();
     }
   }
 });
+
+function showFlatToast(text, borderColor = '#38bdf8', duration = 2.8) {
+  if (!flatToastEl || renderer.xr.isPresenting) return;
+  flatToastEl.textContent = text;
+  flatToastEl.style.borderColor = borderColor;
+  flatToastEl.classList.remove('hidden');
+  flatToastTimer = duration;
+}
 
 function formatTime(sec) {
   const s = Math.max(0, Math.ceil(sec));
@@ -280,14 +298,17 @@ function beginRoundFromSnapshot(snap, { flat = false } = {}) {
   gameAudio.unlock();
   endScreenShown = false;
   isPlaying = true;
+  isPaused = false;
   isFlatMode = flat;
+  lastTaskPillsSig = '';
+  resumeBar?.classList.add('hidden');
   menuOverlay.classList.add('hidden');
   endOverlay.classList.add('hidden');
 
   const me = getLocalPlayer(snap);
   const sx = me?.x ?? PLAYER_SPAWN.x;
   const sz = me?.z ?? PLAYER_SPAWN.z;
-  const syaw = me?.yaw ?? 0;
+  const syaw = me?.yaw ?? PLAYER_SPAWN.yaw;
 
   playerRig.position.set(mapOffset.x + sx, mapOffset.y, mapOffset.z + sz);
   playerRig.rotation.set(0, flat ? 0 : syaw - Math.PI, 0);
@@ -323,11 +344,37 @@ function startSinglePlayerRound({ flat = false } = {}) {
   beginRoundFromSnapshot(snap, { flat });
 }
 
-function stopRoundToMenu() {
-  isPlaying = false;
+function pauseToMenu() {
+  if (!isPlaying) {
+    stopRoundToMenu();
+    return;
+  }
+  isPaused = true;
   flatControls.setEnabled(false);
   flatHud.classList.add('hidden');
   endOverlay.classList.add('hidden');
+  resumeBar?.classList.remove('hidden');
+  menuOverlay.classList.remove('hidden');
+}
+
+function resumeRound() {
+  if (!isPlaying || !isPaused) return;
+  isPaused = false;
+  resumeBar?.classList.add('hidden');
+  menuOverlay.classList.add('hidden');
+  if (isFlatMode) {
+    flatHud.classList.remove('hidden');
+    flatControls.setEnabled(true);
+  }
+}
+
+function stopRoundToMenu() {
+  isPlaying = false;
+  isPaused = false;
+  flatControls.setEnabled(false);
+  flatHud.classList.add('hidden');
+  endOverlay.classList.add('hidden');
+  resumeBar?.classList.add('hidden');
   menuOverlay.classList.remove('hidden');
   gameAudio.stopAmbience();
 }
@@ -336,6 +383,8 @@ function showEndScreen(snap) {
   if (!snap || endScreenShown) return;
   endScreenShown = true;
   isPlaying = false;
+  isPaused = false;
+  resumeBar?.classList.add('hidden');
   flatControls.setEnabled(false);
   gameAudio.stopAmbience();
 
@@ -451,6 +500,18 @@ function syncHud(snap) {
     hudSuspicionWrap.classList.toggle('hidden', !showGuardsBar);
     hudBadgesWrap.classList.add('hidden');
 
+    if (hudTaskPills) {
+      hudTaskPills.classList.remove('hidden');
+      const sig = snap.tasks.map((t) => `${t.id}:${t.done ? 1 : 0}`).join('|');
+      if (sig !== lastTaskPillsSig) {
+        lastTaskPillsSig = sig;
+        const icons = { painting: '🖼️', key: '🔑', champagne: '🥂', sculpture: '🦆' };
+        hudTaskPills.innerHTML = snap.tasks
+          .map((t) => `<span class="task-pill${t.done ? ' done' : ''}">${icons[t.id] || '★'} ${t.shortLabel}</span>`)
+          .join('');
+      }
+    }
+
     if (showGuardsBar) {
       const pct = Math.round(me?.suspicion || 0);
       hudSuspicionFill.style.width = `${pct}%`;
@@ -477,11 +538,13 @@ function syncHud(snap) {
       }
     }
 
+    crosshairEl?.classList.remove('locked');
+
     if (me?.caught) {
       contextHint.classList.add('hidden');
     } else if (snap.exitUnlocked) {
       contextHint.classList.remove('hidden');
-      contextHint.textContent = '🚪 ¡Todas las tareas listas! Andá a la puerta verde (sur) para escapar.';
+      contextHint.textContent = '🚪 ¡4/4 listas! Andá a la puerta verde (SALIDA) en la pared sur.';
     } else if (me?.nearTaskId) {
       const t = snap.tasks.find((item) => item.id === me.nearTaskId);
       contextHint.classList.remove('hidden');
@@ -490,6 +553,9 @@ function syncHud(snap) {
       const spot = BLEND_SPOTS.find((b) => b.id === me.nearBlendSpotId);
       contextHint.classList.remove('hidden');
       contextHint.textContent = `🥂 Espacio / Disimular para "${spot?.label || 'actuar normal'}"`;
+    } else if (!flatControls.isTouch() && !flatControls.isPointerLocked()) {
+      contextHint.classList.remove('hidden');
+      contextHint.textContent = '🖱️ Hacé clic en la escena para mirar con el mouse · M para pausa';
     } else {
       contextHint.classList.add('hidden');
     }
@@ -498,51 +564,55 @@ function syncHud(snap) {
     hudSuspicionWrap.classList.add('hidden');
     hudBadgesWrap.classList.remove('hidden');
     hudBadgesVal.textContent = String(snap.badgesLeft);
+    hudTaskPills?.classList.add('hidden');
     if (!me?.caught) hudStatusBadge.classList.add('hidden');
+
+    crosshairEl?.classList.toggle('locked', Boolean(inspectorHoverHit));
     contextHint.classList.remove('hidden');
-    contextHint.textContent = `🔍 Apuntá a un sospechoso y tocá/clic para acusar (Sabotajes: ${snap.doneTasks}/${snap.totalTasks})`;
+    if (inspectorHoverHit) {
+      contextHint.textContent = '🎯 Invitado en mira — Clic o E para acusar';
+    } else if (!flatControls.isTouch() && !flatControls.isPointerLocked()) {
+      contextHint.textContent = '🖱️ Clic para mirar · E o Clic sobre un sospechoso para acusar';
+    } else {
+      contextHint.textContent = `🔍 Observá quién camina apurado o mira nervioso (Sabotajes: ${snap.doneTasks}/${snap.totalTasks})`;
+    }
   }
 }
 
 function handleEvents(ev) {
+  if (!isPlaying) return;
   const snap = getActiveTransport().getSnapshot();
   const me = getLocalPlayer(snap);
   const pPos = me ? getWorldOffsetPos(me.x, me.z) : null;
 
   if (ev.type === 'task_done') {
     gameAudio.playTaskDone(pPos);
-    if (xrKit?.toast && renderer.xr.isPresenting) {
-      xrKit.toast.show(
-        ev.by === 'impostor' ? `⚠️ Saboteado: ${ev.label}` : `✓ Listo: ${ev.label}`,
-        2.6,
-        ev.by === 'impostor' ? '#facc15' : '#4ade80'
-      );
-    }
+    const msg = ev.by === 'impostor' ? `⚠️ Saboteado: ${ev.label}` : `✓ Listo: ${ev.label}`;
+    const col = ev.by === 'impostor' ? '#facc15' : '#4ade80';
+    showFlatToast(msg, col, 2.8);
+    if (xrKit?.toast && renderer.xr.isPresenting) xrKit.toast.show(msg, 2.6, col);
   } else if (ev.type === 'all_tasks_done') {
-    if (xrKit?.toast && renderer.xr.isPresenting) {
-      xrKit.toast.show('🚪 ¡4/4 listas! Salida sur abierta.', 3.6, '#4ade80');
-    }
+    const msg = '🚪 ¡4/4 listas! Se abrió la puerta verde (SALIDA).';
+    showFlatToast(msg, '#4ade80', 4.0);
+    if (xrKit?.toast && renderer.xr.isPresenting) xrKit.toast.show(msg, 3.6, '#4ade80');
   } else if (ev.type === 'guard_alert') {
     gameAudio.playAlert(ev.band, pPos);
+    if (ev.band >= 2) showFlatToast('🚨 ¡Un guardia está por descubrirte!', '#ef4444', 2.2);
   } else if (ev.type === 'player_caught') {
     gameAudio.playAccuseResult(false, pPos);
-    if (xrKit?.toast && renderer.xr.isPresenting) {
-      xrKit.toast.show(`🚨 ¡${ev.name || 'Infiltrado'} fue atrapado!`, 2.8, '#f87171');
-    }
+    const msg = `🚨 ¡${ev.name || 'Infiltrado'} fue atrapado!`;
+    showFlatToast(msg, '#f87171', 3.0);
+    if (xrKit?.toast && renderer.xr.isPresenting) xrKit.toast.show(msg, 2.8, '#f87171');
   } else if (ev.type === 'accuse_hit') {
     gameAudio.playAccuseResult(true, pPos);
-    if (xrKit?.toast && renderer.xr.isPresenting) {
-      xrKit.toast.show(
-        `🔍 ¡${ev.targetName || 'Impostor'} atrapado! (${ev.impostorsCaught}/${ev.totalImpostors})`,
-        2.8,
-        '#4ade80'
-      );
-    }
+    const msg = `🔍 ¡${ev.targetName || 'Impostor'} atrapado! (${ev.impostorsCaught}/${ev.totalImpostors})`;
+    showFlatToast(msg, '#4ade80', 3.0);
+    if (xrKit?.toast && renderer.xr.isPresenting) xrKit.toast.show(msg, 2.8, '#4ade80');
   } else if (ev.type === 'accuse_miss') {
     gameAudio.playAccuseResult(false, pPos);
-    if (xrKit?.toast && renderer.xr.isPresenting) {
-      xrKit.toast.show(`❌ Era inocente · Quedan ${ev.badgesLeft} placas`, 2.6, '#f87171');
-    }
+    const msg = `❌ Era inocente · Quedan ${ev.badgesLeft} placa(s)`;
+    showFlatToast(msg, '#f87171', 2.8);
+    if (xrKit?.toast && renderer.xr.isPresenting) xrKit.toast.show(msg, 2.6, '#f87171');
   } else if (ev.type === 'game_over') {
     showEndScreen(getActiveTransport().getSnapshot());
   }
@@ -920,7 +990,8 @@ modeCards.forEach((card) => {
 });
 
 btnPlayFlat.addEventListener('click', () => startSinglePlayerRound({ flat: true }));
-btnFlatMenu.addEventListener('click', () => stopRoundToMenu());
+btnResume?.addEventListener('click', () => resumeRound());
+btnFlatMenu.addEventListener('click', () => pauseToMenu());
 btnEndMenu.addEventListener('click', () => stopRoundToMenu());
 
 btnRetry.addEventListener('click', () => {
@@ -1110,7 +1181,14 @@ renderer.setAnimationLoop((nowMs, xrFrame) => {
     }
   }
 
-  if (isPlaying && !calibratingMap) {
+  if (flatToastTimer > 0) {
+    flatToastTimer -= dt;
+    if (flatToastTimer <= 0) flatToastEl?.classList.add('hidden');
+  }
+
+  const shouldSimulate = isPlaying && !calibratingMap && (!isPaused || inMultiplayer);
+
+  if (shouldSimulate) {
     let simX = 0;
     let simZ = 0;
     let simYaw = 0;
@@ -1227,7 +1305,16 @@ renderer.setAnimationLoop((nowMs, xrFrame) => {
       localPlayerId: inMultiplayer ? localPid : null,
       dt
     });
-    if (isFlatMode && snap) syncHud(snap);
+
+    // Update Inspector hover target highlight in flat mode
+    if (isFlatMode && !isPaused && snap && (me?.role || snap.mode) === 'inspector' && !me?.caught) {
+      raycaster.setFromCamera({ x: 0, y: 0 }, camera);
+      inspectorHoverHit = npcRenderer.resolveNpcHit(raycaster, 12);
+    } else {
+      inspectorHoverHit = null;
+    }
+
+    if (isFlatMode && !isPaused && snap) syncHud(snap);
 
     if (isVR && wristHud && snap) {
       const wristCtrl = leftCtrl || xrControllers[0] || null;
@@ -1261,8 +1348,20 @@ renderer.setAnimationLoop((nowMs, xrFrame) => {
       );
       wristHud.update(dt, { camera, hands: xrKit?.hands, controller: wristCtrl });
     }
-  } else {
-    const idleSnap = tr.getSnapshot() || localTransport.getSnapshot();
+  } else if (!isPaused) {
+    // Live animated gallery preview behind the start/end menu
+    let idleSnap = inMultiplayer
+      ? mpSession.getSnapshot()
+      : localTransport.step(dt * 0.65);
+    if (!inMultiplayer && idleSnap && idleSnap.phase !== 'playing' && !endScreenShown) {
+      idleSnap = localTransport.start({ mode: 'infiltrator', seed: 42 });
+    }
+    if (!isVR) {
+      playerRig.position.set(mapOffset.x + Math.sin(timeSec * 0.16) * 4.2, mapOffset.y, mapOffset.z + 5.8);
+      playerRig.rotation.set(0, 0, 0);
+      camera.position.set(0, 2.35, 0);
+      camera.lookAt(mapOffset.x, mapOffset.y + 1.35, mapOffset.z - 1.8);
+    }
     if (idleSnap) {
       gallery.syncFromSnapshot(idleSnap, camera, timeSec);
       npcRenderer.update(idleSnap, timeSec, { dt });

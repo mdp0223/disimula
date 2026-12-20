@@ -23,24 +23,29 @@ export function createNpcRenderer(THREE, { scene, gradientMap } = {}) {
   group.name = 'DisimulaNpcGroup';
   if (scene) scene.add(group);
 
-  // Shared geometries + toon materials with white base so instanceColor controls tint cleanly
   const matBody = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap });
   const matHead = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap });
   const matLimb = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap });
   const matHair = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap });
+  const matEye = new THREE.MeshBasicMaterial({ color: 0x111827 });
   const matCup = new THREE.MeshToonMaterial({ color: 0xfef08a, gradientMap });
+  const matAccent = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap });
 
   const torsoGeo = new THREE.CapsuleGeometry(0.21, 0.52, 4, 10);
   const headGeo = new THREE.SphereGeometry(0.165, 12, 10);
   const limbGeo = new THREE.CylinderGeometry(0.055, 0.048, 0.52, 8);
   const hairGeo = new THREE.CylinderGeometry(0.175, 0.17, 0.11, 10);
+  const eyeGeo = new THREE.SphereGeometry(0.022, 6, 6);
   const cupGeo = new THREE.CylinderGeometry(0.045, 0.018, 0.13, 8);
+  const accentGeo = new THREE.BoxGeometry(0.16, 0.045, 0.12); // Guard visor / guest bow-tie
 
   const torsoMesh = new THREE.InstancedMesh(torsoGeo, matBody, MAX_CHARS);
   const headMesh = new THREE.InstancedMesh(headGeo, matHead, MAX_CHARS);
   const limbMesh = new THREE.InstancedMesh(limbGeo, matLimb, MAX_CHARS * 4);
   const hairMesh = new THREE.InstancedMesh(hairGeo, matHair, MAX_CHARS);
+  const eyeMesh = new THREE.InstancedMesh(eyeGeo, matEye, MAX_CHARS * 2);
   const cupMesh = new THREE.InstancedMesh(cupGeo, matCup, MAX_CHARS);
+  const accentMesh = new THREE.InstancedMesh(accentGeo, matAccent, MAX_CHARS);
 
   torsoMesh.castShadow = true;
   headMesh.castShadow = true;
@@ -48,40 +53,45 @@ export function createNpcRenderer(THREE, { scene, gradientMap } = {}) {
   headMesh.frustumCulled = false;
   limbMesh.frustumCulled = false;
   hairMesh.frustumCulled = false;
+  eyeMesh.frustumCulled = false;
   cupMesh.frustumCulled = false;
+  accentMesh.frustumCulled = false;
 
-  // Allow raycaster in Inspector mode to pick torso or head
   torsoMesh.userData.isNpcPickMesh = true;
   headMesh.userData.isNpcPickMesh = true;
 
-  group.add(torsoMesh, headMesh, limbMesh, hairMesh, cupMesh);
+  group.add(torsoMesh, headMesh, limbMesh, hairMesh, eyeMesh, cupMesh, accentMesh);
 
-  // Guard vision cones (max 2)
-  const coneGeo = new THREE.CircleGeometry(8.5, 24, -0.56, 1.12);
+  // Guard vision cones (distinct Y heights + polygonOffset + depthWrite: false -> ZERO z-fighting!)
+  const coneGeo = new THREE.CircleGeometry(8.5, 28, -0.56, 1.12);
   coneGeo.rotateX(-Math.PI / 2);
   coneGeo.rotateY(-Math.PI / 2);
-  const guardCones = [0, 1].map(() => {
+  const guardCones = [0, 1].map((idx) => {
     const mat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
       opacity: 0.16,
       side: THREE.DoubleSide,
-      depthWrite: false
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -(3 + idx),
+      polygonOffsetUnits: -(3 + idx)
     });
     const mesh = new THREE.Mesh(coneGeo, mat);
-    mesh.position.y = 0.035;
+    mesh.position.y = 0.052 + idx * 0.012;
+    mesh.renderOrder = 4 + idx;
     mesh.visible = false;
     group.add(mesh);
-    return { mesh, mat };
+    return { mesh, mat, baseY: 0.052 + idx * 0.012 };
   });
 
-  // Guard alert sprites (? / !)
+  // Guard alert & caught sprites
   const texQuestion = createAlertSpriteTexture(THREE, '?', '#eab308');
   const texAlert = createAlertSpriteTexture(THREE, '!', '#ef4444');
   const texCaught = createAlertSpriteTexture(THREE, '✕', '#ef4444');
 
   const guardSprites = [0, 1].map(() => {
-    const mat = new THREE.SpriteMaterial({ map: texQuestion, transparent: true });
+    const mat = new THREE.SpriteMaterial({ map: texQuestion, transparent: true, depthWrite: false });
     const sprite = new THREE.Sprite(mat);
     sprite.scale.set(0.45, 0.45, 1);
     sprite.visible = false;
@@ -89,12 +99,12 @@ export function createNpcRenderer(THREE, { scene, gradientMap } = {}) {
     return { sprite, mat };
   });
 
-  const caughtBadgeMat = new THREE.SpriteMaterial({ map: texCaught, transparent: true });
+  const caughtBadgeMat = new THREE.SpriteMaterial({ map: texCaught, transparent: true, depthWrite: false });
   const caughtSprites = [];
 
   const dummy = new THREE.Object3D();
   const colorTmp = new THREE.Color();
-  const instanceIds = []; // Maps instanceId -> npc.id, guard.id, or remote player id
+  const instanceIds = [];
   const interpState = new Map();
   let colorsInitialized = false;
 
@@ -139,15 +149,17 @@ export function createNpcRenderer(THREE, { scene, gradientMap } = {}) {
     headMesh.count = total;
     limbMesh.count = total * 4;
     hairMesh.count = total;
+    eyeMesh.count = total * 2;
     cupMesh.count = total;
+    accentMesh.count = total;
 
-    // Ensure instanceColor buffers exist
     if (!colorsInitialized) {
       colorsInitialized = true;
       for (let i = 0; i < MAX_CHARS; i++) {
         torsoMesh.setColorAt(i, colorTmp.setHex(0xffffff));
         headMesh.setColorAt(i, colorTmp.setHex(0xf5d0b5));
         hairMesh.setColorAt(i, colorTmp.setHex(0x1f1916));
+        accentMesh.setColorAt(i, colorTmp.setHex(0xf4c430));
       }
       for (let i = 0; i < MAX_CHARS * 4; i++) {
         limbMesh.setColorAt(i, colorTmp.setHex(0x1e293b));
@@ -200,24 +212,61 @@ export function createNpcRenderer(THREE, { scene, gradientMap } = {}) {
       torsoMesh.setMatrixAt(i, dummy.matrix);
       torsoMesh.setColorAt(i, colorTmp.setHex(suitHex));
 
-      // Head (impostor fidgets slightly when about to sabotage)
+      // Head
       const headYawJitter = d.fidgeting ? Math.sin(timeSec * 8 + i) * 0.45 : 0;
-      dummy.position.set(px, (isCaught ? 1.24 : 1.54) + bob, pz);
-      dummy.rotation.set(d.state === 'art' ? -0.1 : 0, yaw + headYawJitter, 0);
+      const headY = (isCaught ? 1.24 : 1.54) + bob;
+      const headYaw = yaw + headYawJitter;
+      dummy.position.set(px, headY, pz);
+      dummy.rotation.set(d.state === 'art' ? -0.1 : 0, headYaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       headMesh.setMatrixAt(i, dummy.matrix);
       headMesh.setColorAt(i, colorTmp.setHex(skinHex));
 
+      // Expressive cartoon eyes (makes character gaze immediately readable!)
+      const hSin = Math.sin(headYaw);
+      const hCos = Math.cos(headYaw);
+      const eyeFwd = 0.15;
+      const eyeSide = 0.056;
+      for (let e = 0; e < 2; e++) {
+        const sgn = e === 0 ? -1 : 1;
+        dummy.position.set(
+          px + hSin * eyeFwd + hCos * eyeSide * sgn,
+          headY + 0.015,
+          pz + hCos * eyeFwd - hSin * eyeSide * sgn
+        );
+        dummy.rotation.set(0, headYaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        eyeMesh.setMatrixAt(i * 2 + e, dummy.matrix);
+      }
+
       // Hair / Guard cap
       dummy.position.set(px, (isCaught ? 1.38 : 1.66) + bob, pz);
-      dummy.rotation.set(0, yaw + headYawJitter, 0);
+      dummy.rotation.set(0, headYaw, 0);
       dummy.scale.set(isGuard ? 1.08 : 1.0, isGuard ? 1.25 : 1.0, isGuard ? 1.15 : 1.0);
       dummy.updateMatrix();
       hairMesh.setMatrixAt(i, dummy.matrix);
       hairMesh.setColorAt(i, colorTmp.setHex(hairHex));
 
-      // Legs (2) & Arms (2)
+      // Accent: Guard cap visor (front) OR Guest bow-tie at collar
+      if (isGuard) {
+        dummy.position.set(px + hSin * 0.15, (isCaught ? 1.34 : 1.62) + bob, pz + hCos * 0.15);
+        dummy.rotation.set(0, headYaw, 0);
+        dummy.scale.set(1.1, 0.7, 1.1);
+        dummy.updateMatrix();
+        accentMesh.setMatrixAt(i, dummy.matrix);
+        accentMesh.setColorAt(i, colorTmp.setHex(0xf4c430));
+      } else {
+        dummy.position.set(px + sinY * 0.19, (isCaught ? 1.02 : 1.27) + bob, pz + cosY * 0.19);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(0.75, 0.9, 0.35);
+        dummy.updateMatrix();
+        accentMesh.setMatrixAt(i, dummy.matrix);
+        accentMesh.setColorAt(i, colorTmp.setHex(0xf8fafc));
+      }
+
+      // Legs & Arms
       const sideX = cosY * 0.11;
       const sideZ = -sinY * 0.11;
       const armSideX = cosY * 0.27;
@@ -256,7 +305,6 @@ export function createNpcRenderer(THREE, { scene, gradientMap } = {}) {
       dummy.updateMatrix();
       cupMesh.setMatrixAt(i, dummy.matrix);
 
-      // Caught indicator sprite in Inspector/Versus mode
       if (isCaught) {
         let sp = caughtSprites[caughtIdx];
         if (!sp) {
@@ -266,7 +314,7 @@ export function createNpcRenderer(THREE, { scene, gradientMap } = {}) {
           caughtSprites.push(sp);
         }
         sp.visible = true;
-        sp.position.set(px, 1.85, pz);
+        sp.position.set(px, 1.88, pz);
         caughtIdx++;
       }
     }
@@ -279,11 +327,14 @@ export function createNpcRenderer(THREE, { scene, gradientMap } = {}) {
     headMesh.instanceMatrix.needsUpdate = true;
     limbMesh.instanceMatrix.needsUpdate = true;
     hairMesh.instanceMatrix.needsUpdate = true;
+    eyeMesh.instanceMatrix.needsUpdate = true;
     cupMesh.instanceMatrix.needsUpdate = true;
+    accentMesh.instanceMatrix.needsUpdate = true;
     if (torsoMesh.instanceColor) torsoMesh.instanceColor.needsUpdate = true;
     if (headMesh.instanceColor) headMesh.instanceColor.needsUpdate = true;
     if (limbMesh.instanceColor) limbMesh.instanceColor.needsUpdate = true;
     if (hairMesh.instanceColor) hairMesh.instanceColor.needsUpdate = true;
+    if (accentMesh.instanceColor) accentMesh.instanceColor.needsUpdate = true;
 
     // Update guard cones & alert sprites
     for (let i = 0; i < guardCones.length; i++) {
@@ -296,7 +347,7 @@ export function createNpcRenderer(THREE, { scene, gradientMap } = {}) {
         continue;
       }
       cone.mesh.visible = true;
-      cone.mesh.position.set(g.x, 0.035, g.z);
+      cone.mesh.position.set(g.x, cone.baseY, g.z);
       cone.mesh.rotation.y = g.yaw;
 
       if (g.alertLevel > 0.65) {
@@ -342,7 +393,9 @@ export function createNpcRenderer(THREE, { scene, gradientMap } = {}) {
       headGeo.dispose();
       limbGeo.dispose();
       hairGeo.dispose();
+      eyeGeo.dispose();
       cupGeo.dispose();
+      accentGeo.dispose();
       coneGeo.dispose();
       texQuestion.dispose();
       texAlert.dispose();

@@ -8,7 +8,7 @@ export const GALLERY_BOUNDS = Object.freeze({
 export const PLAYER_SPAWN = Object.freeze({
   x: 0,
   z: 6.2,
-  yaw: 0
+  yaw: Math.PI
 });
 
 export const EXIT_DOOR = Object.freeze({
@@ -303,7 +303,7 @@ export function createGallerySim({ mode = 'infiltrator', seed = Date.now(), play
         const res = resolveCollision(PLAYER_SPAWN.x + ox, PLAYER_SPAWN.z, 0.36);
         sx = res.x;
         sz = res.z;
-        syaw = 0;
+        syaw = Math.PI;
       }
 
       humanPlayers.push(
