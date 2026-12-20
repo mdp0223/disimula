@@ -1303,7 +1303,7 @@ renderer.setAnimationLoop((nowMs, xrFrame) => {
 
     gallery.syncFromSnapshot(snap, camera, timeSec, { localPlayer: me });
     npcRenderer.update(snap, timeSec, {
-      localPlayerId: inMultiplayer ? localPid : null,
+      localPlayerId: localPid,
       dt
     });
 
@@ -1365,7 +1365,7 @@ renderer.setAnimationLoop((nowMs, xrFrame) => {
     }
     if (idleSnap) {
       gallery.syncFromSnapshot(idleSnap, camera, timeSec);
-      npcRenderer.update(idleSnap, timeSec, { dt });
+      npcRenderer.update(idleSnap, timeSec, { localPlayerId: getLocalPlayerId(), dt });
     }
   }
 

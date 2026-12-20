@@ -473,9 +473,11 @@ export function buildGalleryScene(THREE, { gradientMap } = {}) {
 
     if (activeTask && camera) {
       progressIndicator.visible = true;
-      progressIndicator.position.set(activeTask.x, 1.62, activeTask.z);
+      const indY = activeTask.id === 'sculpture' ? 2.18 : activeTask.id === 'painting' ? 2.15 : 1.82;
+      const indZ = activeTask.id === 'painting' ? activeTask.z + 0.18 : activeTask.z;
+      progressIndicator.position.set(activeTask.x, indY, indZ);
       camera.getWorldPosition(tmpCamPos);
-      progressIndicator.lookAt(tmpCamPos.x, 1.62, tmpCamPos.z);
+      progressIndicator.lookAt(tmpCamPos.x, indY, tmpCamPos.z);
       const ratio = Math.max(0.02, Math.min(1, activeTask.progress));
       if (Math.abs(ratio - lastProgressRatio) > 0.015) {
         lastProgressRatio = ratio;
