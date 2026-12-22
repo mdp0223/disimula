@@ -68,6 +68,7 @@ export class LocalSimTransport {
 
 async function detectLocalWsHub() {
   if (typeof fetch !== 'function' || typeof window === 'undefined') return false;
+  if (/\.github\.io$/i.test(window.location?.hostname || '')) return false;
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), 1100) : null;
   try {

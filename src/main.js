@@ -132,10 +132,10 @@ glassGroup.add(glassCup, glassStem);
 glassGroup.visible = false;
 scene.add(glassGroup);
 
-// VR Inspector aim laser & reticle
+// VR Inspector aim laser & reticle (+Z so Object3D.lookAt points forward along ray)
 const aimLineGeo = new THREE.BufferGeometry().setFromPoints([
   new THREE.Vector3(0, 0, 0),
-  new THREE.Vector3(0, 0, -6)
+  new THREE.Vector3(0, 0, 6)
 ]);
 const aimLineMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75 });
 const aimLine = new THREE.Line(aimLineGeo, aimLineMat);
