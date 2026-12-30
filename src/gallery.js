@@ -15,6 +15,7 @@ import {
   createPartitionTexture,
   createSkyDomeTexture
 } from './textures.js';
+import { loadDisimulaModels } from './models.js';
 
 function prepareGeo(geo, x = 0, y = 0, z = 0, rotY = 0) {
   const g = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -313,6 +314,88 @@ export function buildGalleryScene(THREE, { gradientMap } = {}) {
   duckBeak.position.set(0.39, 0.54, 0);
   duckGroup.add(duckBody, duckHead, duckBeak);
   root.add(duckGroup);
+
+  // Curated museum GLB exhibits (async upgrade preserving all task logic & obstacle routes)
+  const exhibitsGroup = new THREE.Group();
+  exhibitsGroup.name = 'MuseumGlbExhibits';
+  root.add(exhibitsGroup);
+
+  function addDisplayPedestal(x, z, w = 0.72, h = 0.76, d = 0.72) {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(w + 0.10, 0.08, d + 0.10), matTrim);
+    base.position.set(x, 0.04, z);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h - 0.12, d), matStone);
+    body.position.set(x, 0.08 + (h - 0.12) * 0.5, z);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.04, d + 0.06), matGold);
+    cap.position.set(x, h - 0.02, z);
+    exhibitsGroup.add(base, body, cap);
+    return h;
+  }
+
+  loadDisimulaModels(THREE).then((models) => {
+    // Central hero sculpture -> real CC0 marble bust!
+    const bust = models.spawn('marbleBust', 0.94, 0);
+    if (bust) {
+      while (sculptureOriginal.children.length) sculptureOriginal.remove(sculptureOriginal.children[0]);
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.30, 0.10, 14), matInk);
+      plinth.position.y = 0.05;
+      bust.position.y = 0.10;
+      sculptureOriginal.add(plinth, bust);
+    }
+
+    // Sabotaged central statue -> real CC0 rubber ducky!
+    const duck = models.spawn('rubberDuck', 0.62, 0.3);
+    if (duck) {
+      while (duckGroup.children.length) duckGroup.remove(duckGroup.children[0]);
+      duckGroup.add(duck);
+    }
+
+    // VIP bar ends (keeps center (8.85, 1.18, -1.7) completely clear for golden key task)
+    const horse = models.spawn('horseStatue', 0.44, -Math.PI * 0.5);
+    if (horse) { horse.position.set(9.15, 1.025, -3.05); exhibitsGroup.add(horse); }
+    const vipBrass = models.spawn('brassVase', 0.52, 0);
+    if (vipBrass) { vipBrass.position.set(9.15, 1.025, -0.15); exhibitsGroup.add(vipBrass); }
+
+    // Catering table ends (keeps center (-8.9, 1.03, 1.5) completely clear for champagne fountain)
+    const catAntique = models.spawn('antiqueVase', 0.48, 0.6);
+    if (catAntique) { catAntique.position.set(-8.95, 1.025, 2.85); exhibitsGroup.add(catAntique); }
+    const catBrass = models.spawn('brassVase', 0.52, 1.2);
+    if (catBrass) { catBrass.position.set(-8.95, 1.025, 0.05); exhibitsGroup.add(catBrass); }
+
+    // North gallery corners on dedicated museum pedestals (outside guard patrol routes)
+    const whale = models.spawn('bronzeWhale', 0.88, 0.65);
+    if (whale) {
+      const py = addDisplayPedestal(-9.1, -7.2, 0.92, 0.78, 0.92);
+      whale.position.set(-9.1, py, -7.2);
+      exhibitsGroup.add(whale);
+    }
+    const shark = models.spawn('bronzeShark', 0.76, -0.65);
+    if (shark) {
+      const py = addDisplayPedestal(9.1, -7.2, 0.92, 0.78, 0.92);
+      shark.position.set(9.1, py, -7.2);
+      exhibitsGroup.add(shark);
+    }
+
+    // Entry flanking urn pedestals
+    for (const [ex, ez, ry] of [[-3.15, 7.85, 0.4], [3.15, 7.85, -0.4]]) {
+      const urn = models.spawn('antiqueVase', 0.66, ry);
+      if (urn) {
+        const py = addDisplayPedestal(ex, ez, 0.58, 0.68, 0.58);
+        urn.position.set(ex, py, ez);
+        exhibitsGroup.add(urn);
+      }
+    }
+
+    // Corner potted gallery plants
+    for (const [px, pz, ry] of [[-9.7, -7.8, 0.2], [9.7, -7.8, 1.5], [-9.7, 7.65, 2.4], [9.7, 7.65, 0.9]]) {
+      const plant = models.spawn('pottedPlant', 1.48, ry);
+      if (plant) {
+        plant.position.set(px, 0, pz);
+        exhibitsGroup.add(plant);
+      }
+    }
+  }).catch((err) => console.warn('[disimula] 3D models fallback active:', err));
 
   // Exit door on south wall (sits cleanly 0.05 inside wall, raised 0.01 above floor)
   const exitDoorMat = new THREE.MeshToonMaterial({ color: 0x5c2424, gradientMap });

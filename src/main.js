@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import './style.css';
 import { createToonGradientMap } from './textures.js';
 import { buildGalleryScene } from './gallery.js';
@@ -83,6 +84,15 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x131122);
+
+// IBL reflections exclusively for PBR museum GLBs (MeshToonMaterial walls/NPCs ignore scene.environment)
+try {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.78;
+  pmrem.dispose();
+} catch {}
 
 const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.12, 95);
 camera.position.set(0, 1.62, 0);
