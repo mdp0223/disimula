@@ -894,6 +894,10 @@ async function initSharedSystems() {
           }
         }
       ],
+      onMenuOpen: () => { if (!inMultiplayer && isPlaying) isPaused = true; },
+      onMenuClose: () => { if (!inMultiplayer && isPlaying) isPaused = false; },
+      onAutoPause: () => { if (!inMultiplayer && isPlaying) isPaused = true; },
+      onAutoResume: () => { if (!renderer.xr.isPresenting && !inMultiplayer && isPlaying) isPaused = false; },
       onRestart: () => {
         if (inMultiplayer) {
           if (mpSession.isHost) mpSession.startMatch({ seed: Date.now() });
@@ -1184,11 +1188,14 @@ renderer.setAnimationLoop((nowMs, xrFrame) => {
     calibratingMap = Boolean(sharedMapApi.updateSharedMapCalibrationVR(xrSession, dt, { camera }));
   }
 
+  let xrState = null;
   if (xrKit && isVR) {
     const refSpace = renderer.xr.getReferenceSpace();
     if (!calibratingMap) {
-      xrKit.update(xrFrame, refSpace, dt, xrControllers);
-      xrInput = sampleXrInputs(xrSession, dt, prevMe?.caught ? 'spectator' : myRole);
+      xrState = xrKit.update(xrFrame, refSpace, dt, xrControllers);
+      if (!xrState?.paused) {
+        xrInput = sampleXrInputs(xrSession, dt, prevMe?.caught ? 'spectator' : myRole);
+      }
     }
   }
 
@@ -1197,7 +1204,7 @@ renderer.setAnimationLoop((nowMs, xrFrame) => {
     if (flatToastTimer <= 0) flatToastEl?.classList.add('hidden');
   }
 
-  const shouldSimulate = isPlaying && !calibratingMap && (!isPaused || inMultiplayer);
+  const shouldSimulate = isPlaying && !calibratingMap && (!(isPaused || xrState?.paused) || inMultiplayer);
 
   if (shouldSimulate) {
     let simX = 0;
